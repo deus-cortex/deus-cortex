@@ -1,0 +1,1655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NoteLM — AI-Grounded Notebook</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ═══════════════════════════════════
+   NOTELM — Shared design language with AITM
+   Same dark terminal aesthetic, cyan + green + amber accents
+═══════════════════════════════════ */
+:root {
+  --bg:      #080b0f;
+  --bg2:     #0d1117;
+  --bg3:     #111820;
+  --bg4:     #161e28;
+  --border:  #1a2535;
+  --border2: #253545;
+  --border3: #2f4460;
+
+  --claude:  #00d4ff;
+  --local:   #39ff14;
+  --warn:    #ff6b35;
+  --purple:  #bf5fff;
+  --note:    #ffd700;
+
+  --text:    #c9d8e8;
+  --text2:   #6b8299;
+  --text3:   #374d61;
+
+  --glow-c:  0 0 16px #00d4ff2a;
+  --glow-n:  0 0 16px #ffd7002a;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Scanline overlay — matches AITM */
+body::after {
+  content: '';
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px);
+  pointer-events: none;
+  z-index: 99998;
+}
+
+/* ═══════════════════════════════════
+   LAYOUT: Three-panel design
+   [Sources sidebar] [Notes center] [AI Chat right]
+═══════════════════════════════════ */
+
+#app {
+  display: grid;
+  grid-template-rows: 38px 40px 1fr 22px;
+  height: 100vh;
+}
+
+/* ── TITLEBAR ── */
+#titlebar {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 12px;
+  user-select: none;
+}
+
+.titlebar-logo {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--note);
+  letter-spacing: 4px;
+}
+
+.titlebar-logo .dim { color: var(--text3); }
+
+.titlebar-sub {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text3);
+  letter-spacing: 3px;
+}
+
+.titlebar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-badge {
+  display: flex; align-items: center; gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: var(--text3);
+  transition: all 0.3s;
+}
+
+.status-badge.connected { border-color: #39ff1433; color: var(--local); }
+
+.status-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--text3);
+  transition: all 0.3s;
+}
+
+.status-badge.connected .status-dot {
+  background: var(--local);
+  box-shadow: 0 0 6px var(--local);
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+/* ── TOOLBAR ── */
+#toolbar {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.tool-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text2);
+  padding: 4px 10px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.15s;
+  display: flex; align-items: center; gap: 6px;
+  height: 28px;
+}
+
+.tool-btn:hover { border-color: var(--border3); color: var(--text); }
+.tool-btn .icon { color: var(--note); }
+
+.toolbar-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+.doc-count {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text3);
+  letter-spacing: 1px;
+}
+
+/* ── MAIN WORKSPACE ── */
+#workspace {
+  display: grid;
+  grid-template-columns: 260px 1fr 380px;
+  gap: 2px;
+  background: #050709;
+  overflow: hidden;
+}
+
+/* ── SOURCES PANEL (left) ── */
+#sources-panel {
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-title {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: var(--note);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.panel-title .count {
+  color: var(--text3);
+  font-weight: 400;
+}
+
+/* Drop zone for file uploads */
+#drop-zone {
+  margin: 8px;
+  padding: 16px 10px;
+  border: 1px dashed var(--border2);
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text3);
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+
+#drop-zone:hover, #drop-zone.dragover {
+  border-color: var(--note);
+  color: var(--note);
+  background: #ffd70008;
+}
+
+#drop-zone .drop-icon { font-size: 18px; margin-bottom: 4px; display: block; }
+
+#file-input { display: none; }
+
+/* Source list */
+#source-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.source-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.12s;
+  margin-bottom: 2px;
+}
+
+.source-item:hover { background: var(--bg3); border-color: var(--border); }
+.source-item.active { background: var(--bg3); border-color: var(--border2); }
+
+.source-icon {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: 2px;
+  background: #ffd70015;
+  color: var(--note);
+  border: 1px solid #ffd70030;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.source-info { flex: 1; min-width: 0; }
+
+.source-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  color: var(--text3);
+  letter-spacing: 0.5px;
+  margin-top: 2px;
+}
+
+.source-remove {
+  background: none; border: none;
+  color: var(--text3); cursor: pointer;
+  font-size: 10px; padding: 2px;
+  transition: color 0.12s;
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.source-item:hover .source-remove { opacity: 1; }
+.source-remove:hover { color: #ff4040; }
+
+/* Source empty state */
+#source-empty {
+  padding: 20px;
+  text-align: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text3);
+  letter-spacing: 1px;
+  line-height: 1.8;
+  opacity: 0.5;
+}
+
+/* ── NOTES PANEL (center) ── */
+#notes-panel {
+  background: var(--bg2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#notes-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#note-title-input {
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  outline: none;
+}
+
+#note-title-input::placeholder { color: var(--text3); }
+
+.note-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: #ffd70015;
+  color: var(--note);
+  border: 1px solid #ffd70030;
+}
+
+#notes-editor {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+#note-content {
+  width: 100%;
+  min-height: 100%;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 14px;
+  line-height: 1.8;
+  outline: none;
+  resize: none;
+}
+
+#note-content::placeholder { color: var(--text3); }
+
+/* Transformations toolbar below notes */
+#transform-bar {
+  border-top: 1px solid var(--border);
+  background: var(--bg3);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.transform-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  color: var(--text3);
+  letter-spacing: 2px;
+  margin-right: 4px;
+}
+
+.transform-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text2);
+  padding: 3px 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.transform-btn:hover { border-color: var(--note); color: var(--note); }
+.transform-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* ── AI CHAT PANEL (right) ── */
+#chat-panel {
+  background: var(--bg2);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#chat-header {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: var(--claude);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chat-mode-badge {
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.badge-grounded {
+  background: #ffd70015;
+  color: var(--note);
+  border: 1px solid #ffd70030;
+}
+
+.badge-general {
+  background: #00d4ff15;
+  color: var(--claude);
+  border: 1px solid #00d4ff30;
+}
+
+#chat-mode-toggle {
+  margin-left: auto;
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text3);
+  padding: 2px 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+#chat-mode-toggle:hover { border-color: var(--note); color: var(--note); }
+
+#chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* Chat messages */
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  animation: msgIn 0.18s ease-out;
+}
+
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.chat-msg-role {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text3);
+}
+
+.chat-msg.user .chat-msg-role { color: var(--text2); }
+
+.chat-msg-body {
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 7px 9px;
+  border-left: 2px solid transparent;
+}
+
+.chat-msg.user .chat-msg-body {
+  background: #ffffff05;
+  border-left-color: var(--border2);
+}
+
+.chat-msg.assistant .chat-msg-body {
+  border-left-color: #00d4ff22;
+}
+
+/* Source citations in responses */
+.citation {
+  display: inline;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  color: var(--note);
+  cursor: pointer;
+  vertical-align: super;
+  padding: 0 2px;
+  transition: color 0.12s;
+}
+
+.citation:hover { color: #fff; }
+
+/* Retrieved context indicator */
+.context-indicator {
+  padding: 4px 8px;
+  background: #ffd70008;
+  border: 1px solid #ffd70020;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  color: var(--text3);
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+
+.context-indicator .src { color: var(--note); }
+
+/* Thinking dots */
+.thinking-row {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 9px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px; color: var(--text3); letter-spacing: 1px;
+}
+
+.thinking-dots { display: flex; gap: 3px; }
+.thinking-dots span {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--text3); animation: blink 1.2s infinite;
+}
+.thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+.thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes blink { 0%,80%,100%{opacity:0.2} 40%{opacity:1} }
+
+/* Chat empty state */
+#chat-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.chat-empty-icon {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 24px;
+  color: var(--claude);
+}
+
+.chat-empty-text {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: var(--text3);
+  text-align: center;
+  line-height: 1.8;
+}
+
+/* Chat input */
+#chat-input-row {
+  border-top: 1px solid var(--border);
+  background: var(--bg3);
+  padding: 8px;
+  display: flex;
+  gap: 5px;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+#chat-input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 10px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 13px;
+  outline: none;
+  resize: none;
+  min-height: 36px;
+  max-height: 120px;
+  line-height: 1.4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  transition: border-color 0.15s;
+}
+
+#chat-input:focus { border-color: #00d4ff44; }
+#chat-input::placeholder { color: var(--text3); }
+
+#chat-send {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text3);
+  height: 36px;
+  padding: 0 12px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+#chat-send:hover { border-color: var(--claude); color: var(--claude); }
+#chat-send:disabled { opacity: 0.25; cursor: not-allowed; }
+
+/* ── STATUSBAR ── */
+#statusbar {
+  background: var(--bg2);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9px;
+  color: var(--text3);
+  letter-spacing: 1px;
+}
+
+.sb-left { display: flex; align-items: center; gap: 8px; }
+.sb-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.sb-sep { color: var(--border2); }
+
+/* ── CONFIG MODAL ── */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.65);
+  backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.15s ease-out;
+}
+
+@keyframes fadeIn { from{opacity:0} to{opacity:1} }
+
+.modal {
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  width: 420px;
+  animation: slideUp 0.18s ease-out;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(8px); opacity: 0; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+
+.modal-header {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--note);
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.modal-close {
+  background: none; border: none;
+  color: var(--text3); cursor: pointer;
+  font-size: 12px; padding: 2px 4px;
+  transition: color 0.12s;
+}
+.modal-close:hover { color: #ff4040; }
+
+.modal-body { padding: 16px; }
+
+.form-field { margin-bottom: 10px; }
+
+.form-field label {
+  display: block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 2px;
+  color: var(--text3);
+  margin-bottom: 4px;
+}
+
+.form-field input, .form-field select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 8px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.form-field input:focus, .form-field select:focus { border-color: var(--border3); }
+.form-field select option { background: var(--bg2); }
+
+.modal-footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  display: flex; justify-content: flex-end; gap: 8px;
+}
+
+.btn-cancel {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text2);
+  padding: 7px 16px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.btn-cancel:hover { border-color: var(--border2); color: var(--text); }
+
+.btn-primary {
+  background: var(--note);
+  border: none;
+  color: var(--bg);
+  padding: 7px 18px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.btn-primary:hover { background: #ffe033; }
+
+/* ── TOAST ── */
+#toast {
+  position: fixed;
+  bottom: 32px; left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  padding: 7px 16px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text);
+  opacity: 0;
+  transition: all 0.18s;
+  pointer-events: none;
+  z-index: 9000;
+  white-space: nowrap;
+}
+
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ── Responsive: Collapse panels on narrow screens ── */
+@media (max-width: 900px) {
+  #workspace { grid-template-columns: 1fr 1fr; }
+  #sources-panel { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- TITLEBAR -->
+  <div id="titlebar">
+    <span class="titlebar-logo">NoteLM<span class="dim">://</span>v0.1</span>
+    <span class="titlebar-sub">AI-GROUNDED NOTEBOOK</span>
+    <div class="titlebar-right">
+      <div class="status-badge" id="ollama-status">
+        <div class="status-dot"></div>
+        <span>OLLAMA</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOOLBAR -->
+  <div id="toolbar">
+    <button class="tool-btn" onclick="document.getElementById('file-input').click()">
+      <span class="icon">+</span> ADD SOURCE
+    </button>
+    <button class="tool-btn" onclick="addTextSource()">
+      <span class="icon">✎</span> PASTE TEXT
+    </button>
+
+    <div class="toolbar-sep"></div>
+
+    <button class="tool-btn" onclick="exportNotes()">
+      ↓ EXPORT
+    </button>
+    <button class="tool-btn" onclick="openConfig()">
+      ⚙ CONFIG
+    </button>
+
+    <div class="toolbar-right">
+      <span class="doc-count" id="doc-count">0 sources · 0 chunks</span>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div id="workspace">
+
+    <!-- LEFT: Sources Panel -->
+    <div id="sources-panel">
+      <div class="panel-title">
+        <span>◈ SOURCES</span>
+        <span class="count" id="source-count">0</span>
+      </div>
+
+      <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <span class="drop-icon">⬆</span>
+        DROP FILES HERE<br>or click to browse
+      </div>
+      <input type="file" id="file-input" multiple
+        accept=".txt,.md,.csv,.json,.log,.py,.js,.html,.css,.rs,.go,.c,.h,.cpp,.java,.sh,.yml,.yaml,.toml,.xml,.sql" />
+
+      <div id="source-list">
+        <div id="source-empty">
+          ADD SOURCES TO<br>
+          GROUND THE AI IN<br>
+          YOUR DOCUMENTS<br><br>
+          TXT · MD · CSV<br>
+          JSON · CODE FILES
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER: Notes Panel -->
+    <div id="notes-panel">
+      <div id="notes-header">
+        <span class="note-badge">NOTE</span>
+        <input type="text" id="note-title-input" placeholder="Untitled notebook..." />
+      </div>
+
+      <div id="notes-editor">
+        <textarea id="note-content" placeholder="Start writing your notes here...
+
+You can also use the AI chat (right panel) to ask questions about your sources, and save insights back to your notes.
+
+Tip: Upload documents in the Sources panel, then ask the AI questions grounded in your own materials."></textarea>
+      </div>
+
+      <div id="transform-bar">
+        <span class="transform-label">⚡ TRANSFORM:</span>
+        <button class="transform-btn" onclick="transformSources('summarize')" id="btn-summarize">SUMMARIZE</button>
+        <button class="transform-btn" onclick="transformSources('keypoints')" id="btn-keypoints">KEY POINTS</button>
+        <button class="transform-btn" onclick="transformSources('questions')" id="btn-questions">STUDY Q&A</button>
+        <button class="transform-btn" onclick="transformSources('outline')" id="btn-outline">OUTLINE</button>
+        <button class="transform-btn" onclick="transformSources('connections')" id="btn-connections">FIND CONNECTIONS</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: AI Chat Panel -->
+    <div id="chat-panel">
+      <div id="chat-header">
+        <span>◈ AI ASSISTANT</span>
+        <span class="chat-mode-badge badge-grounded" id="mode-badge">GROUNDED</span>
+        <button id="chat-mode-toggle" onclick="toggleChatMode()">SWITCH MODE</button>
+      </div>
+
+      <div id="chat-messages">
+        <div id="chat-empty">
+          <div class="chat-empty-icon">◈</div>
+          <div class="chat-empty-text">
+            ASK QUESTIONS ABOUT<br>
+            YOUR SOURCES<br><br>
+            GROUNDED MODE USES RAG<br>
+            TO CITE YOUR DOCUMENTS
+          </div>
+        </div>
+      </div>
+
+      <div id="chat-input-row">
+        <textarea id="chat-input"
+          placeholder="Ask about your sources... (Enter to send)"
+          onkeydown="handleChatKey(event)"
+          rows="1"></textarea>
+        <button id="chat-send" onclick="sendChatMessage()">SEND</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- STATUSBAR -->
+  <div id="statusbar">
+    <div class="sb-left">
+      <span id="sb-sources">0 sources</span>
+      <span class="sb-sep">|</span>
+      <span id="sb-model">model: not set</span>
+      <span class="sb-sep">|</span>
+      <span id="sb-embed">embed: not set</span>
+    </div>
+    <div class="sb-right">
+      <span id="sb-status">ready</span>
+    </div>
+  </div>
+
+</div>
+
+<!-- CONFIG MODAL -->
+<div id="config-modal" class="modal-overlay" style="display:none;" onclick="if(event.target.id==='config-modal')closeConfig()">
+  <div class="modal">
+    <div class="modal-header">
+      <span>⚙ NoteLM CONFIGURATION</span>
+      <button class="modal-close" onclick="closeConfig()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-field">
+        <label>OLLAMA BASE URL</label>
+        <input type="text" id="cfg-url" value="http://localhost:11434" />
+      </div>
+      <div class="form-field">
+        <label>CHAT MODEL</label>
+        <input type="text" id="cfg-model" placeholder="llama3.2:3b" />
+      </div>
+      <div class="form-field">
+        <label>EMBEDDING MODEL</label>
+        <input type="text" id="cfg-embed" placeholder="nomic-embed-text" />
+      </div>
+      <div class="form-field">
+        <label>CHUNK SIZE (characters)</label>
+        <input type="number" id="cfg-chunk" value="800" min="200" max="4000" step="100" />
+      </div>
+      <div class="form-field">
+        <label>TOP-K RETRIEVAL (chunks per query)</label>
+        <input type="number" id="cfg-topk" value="5" min="1" max="20" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeConfig()">CANCEL</button>
+      <button class="btn-primary" onclick="saveConfig()">SAVE</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// NoteLM — AI-Grounded Notebook
+// ═══════════════════════════════════════════════════════════════
+// A lightweight RAG (Retrieval-Augmented Generation) notebook
+// that grounds AI responses in your uploaded documents.
+//
+// Architecture:
+//   1. Documents are chunked into overlapping segments
+//   2. Each chunk is embedded via Ollama's embedding API
+//   3. User queries are embedded and matched against chunks
+//      using cosine similarity (all in-memory, no external DB)
+//   4. Top-K matching chunks are injected as context into the
+//      LLM prompt, so responses are grounded in your sources
+//
+// This runs entirely through Ollama — no cloud APIs required.
+// ═══════════════════════════════════════════════════════════════
+
+
+// ── Global State ───────────────────────────────────────────────
+const nlm = {
+  sources: [],         // { id, name, content, chunks: [{ text, embedding }] }
+  chatMessages: [],    // { role, content }
+  chatMode: 'grounded', // 'grounded' (RAG) or 'general' (no RAG)
+  isProcessing: false,
+
+  config: {
+    ollamaUrl: 'http://localhost:11434',
+    chatModel: 'llama3.2:3b',
+    embedModel: 'nomic-embed-text',
+    chunkSize: 800,
+    chunkOverlap: 200,
+    topK: 5,
+  }
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// CONFIGURATION
+// ═══════════════════════════════════════════════════════════════
+
+function loadConfig() {
+  try {
+    const saved = localStorage.getItem('notelm-config');
+    if (saved) Object.assign(nlm.config, JSON.parse(saved));
+  } catch(e) { console.warn('Config load failed:', e); }
+
+  document.getElementById('cfg-url').value   = nlm.config.ollamaUrl;
+  document.getElementById('cfg-model').value = nlm.config.chatModel;
+  document.getElementById('cfg-embed').value = nlm.config.embedModel;
+  document.getElementById('cfg-chunk').value = nlm.config.chunkSize;
+  document.getElementById('cfg-topk').value  = nlm.config.topK;
+
+  updateStatusBar();
+  testOllama();
+}
+
+function saveConfig() {
+  nlm.config.ollamaUrl  = document.getElementById('cfg-url').value.trim();
+  nlm.config.chatModel  = document.getElementById('cfg-model').value.trim();
+  nlm.config.embedModel = document.getElementById('cfg-embed').value.trim();
+  nlm.config.chunkSize  = parseInt(document.getElementById('cfg-chunk').value) || 800;
+  nlm.config.topK       = parseInt(document.getElementById('cfg-topk').value) || 5;
+
+  localStorage.setItem('notelm-config', JSON.stringify(nlm.config));
+  updateStatusBar();
+  closeConfig();
+  testOllama();
+  toast('Configuration saved');
+}
+
+function openConfig()  { document.getElementById('config-modal').style.display = 'flex'; }
+function closeConfig() { document.getElementById('config-modal').style.display = 'none'; }
+
+async function testOllama() {
+  const badge = document.getElementById('ollama-status');
+  try {
+    const resp = await fetch(`${nlm.config.ollamaUrl}/api/tags`);
+    if (resp.ok) {
+      badge.classList.add('connected');
+
+      // Auto-detect models if not configured
+      const data = await resp.json();
+      const models = data.models || [];
+
+      if (!nlm.config.chatModel && models.length > 0) {
+        nlm.config.chatModel = models[0].name;
+        document.getElementById('cfg-model').value = nlm.config.chatModel;
+      }
+
+      // Check if embedding model is available; suggest one if not
+      const hasEmbed = models.some(m => m.name.includes('embed') || m.name.includes('nomic'));
+      if (!hasEmbed && nlm.config.embedModel === 'nomic-embed-text') {
+        setStatus('⚠ Run: ollama pull nomic-embed-text');
+      }
+
+      updateStatusBar();
+    } else {
+      badge.classList.remove('connected');
+    }
+  } catch(e) {
+    badge.classList.remove('connected');
+    setStatus('Ollama not detected');
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT PROCESSING — Upload, Chunk, Embed
+// ═══════════════════════════════════════════════════════════════
+
+// Handle file uploads from both the file input and drag-and-drop.
+document.getElementById('file-input').addEventListener('change', (e) => {
+  handleFiles(Array.from(e.target.files));
+  e.target.value = ''; // Reset so the same file can be re-uploaded
+});
+
+// Drag-and-drop support on the drop zone
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  handleFiles(Array.from(e.dataTransfer.files));
+});
+
+// Process uploaded files: read content, chunk, and embed.
+async function handleFiles(files) {
+  for (const file of files) {
+    setStatus(`Processing: ${file.name}...`);
+    try {
+      const content = await file.text();
+
+      // Create the source object with an auto-increment ID
+      const source = {
+        id: Date.now() + Math.random(),
+        name: file.name,
+        content: content,
+        chunks: [],
+      };
+
+      // Step 1: Split the document into overlapping chunks.
+      // Overlapping ensures that ideas spanning chunk boundaries
+      // are still captured in at least one chunk.
+      const rawChunks = chunkText(content, nlm.config.chunkSize, nlm.config.chunkOverlap);
+
+      // Step 2: Generate embeddings for each chunk via Ollama.
+      // This converts each text chunk into a high-dimensional vector
+      // that captures its semantic meaning. Later, we'll compare the
+      // user's query vector against these to find relevant chunks.
+      setStatus(`Embedding ${rawChunks.length} chunks from ${file.name}...`);
+
+      for (let i = 0; i < rawChunks.length; i++) {
+        const embedding = await getEmbedding(rawChunks[i]);
+        source.chunks.push({
+          text: rawChunks[i],
+          embedding: embedding,
+          sourceId: source.id,
+          sourceName: file.name,
+        });
+
+        // Update progress in the status bar
+        if (i % 5 === 0) {
+          setStatus(`Embedding ${file.name}: ${i+1}/${rawChunks.length}`);
+        }
+      }
+
+      nlm.sources.push(source);
+      renderSourceList();
+      updateCounts();
+      toast(`Added: ${file.name} (${rawChunks.length} chunks)`);
+    } catch (err) {
+      toast(`Error: ${err.message}`);
+    }
+  }
+  setStatus('ready');
+}
+
+// Add a text source by pasting directly (no file needed).
+function addTextSource() {
+  const text = prompt('Paste your text content:');
+  if (!text || !text.trim()) return;
+
+  const name = prompt('Source name:', 'Pasted text') || 'Pasted text';
+
+  // Create a synthetic File-like flow using the same pipeline
+  handleFiles([new File([text], name + '.txt', { type: 'text/plain' })]);
+}
+
+// Split text into overlapping chunks of roughly equal size.
+// We split on paragraph boundaries where possible, falling back
+// to sentence boundaries, then hard character limits.
+function chunkText(text, chunkSize, overlap) {
+  const chunks = [];
+  const paragraphs = text.split(/\n\s*\n/);  // Split on blank lines
+
+  let currentChunk = '';
+
+  for (const para of paragraphs) {
+    // If adding this paragraph would exceed chunk size, save current chunk
+    if (currentChunk.length + para.length > chunkSize && currentChunk.length > 0) {
+      chunks.push(currentChunk.trim());
+
+      // Keep the overlap portion from the end of the current chunk
+      // so that cross-paragraph context is preserved
+      const overlapText = currentChunk.slice(-overlap);
+      currentChunk = overlapText + '\n\n' + para;
+    } else {
+      currentChunk += (currentChunk ? '\n\n' : '') + para;
+    }
+  }
+
+  // Don't forget the last chunk
+  if (currentChunk.trim()) {
+    chunks.push(currentChunk.trim());
+  }
+
+  // If we got no chunks (very short text), use the whole thing
+  if (chunks.length === 0 && text.trim()) {
+    chunks.push(text.trim());
+  }
+
+  return chunks;
+}
+
+// Call Ollama's embedding API to convert text into a vector.
+// The nomic-embed-text model produces 768-dimensional vectors.
+async function getEmbedding(text) {
+  try {
+    const resp = await fetch(`${nlm.config.ollamaUrl}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: nlm.config.embedModel,
+        input: text,
+      }),
+    });
+
+    if (!resp.ok) throw new Error(`Embedding failed: ${resp.status}`);
+
+    const data = await resp.json();
+    return data.embeddings?.[0] || [];
+  } catch (e) {
+    console.warn('Embedding error:', e);
+    // Return empty embedding as fallback — source will still appear
+    // in results via keyword matching, just not semantic search
+    return [];
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// RETRIEVAL — Find relevant chunks for a query
+// ═══════════════════════════════════════════════════════════════
+
+// This is the "R" in RAG: given a user query, find the most
+// semantically similar chunks from all uploaded sources.
+async function retrieveContext(query) {
+  // Get all chunks from all sources
+  const allChunks = nlm.sources.flatMap(s => s.chunks);
+  if (allChunks.length === 0) return [];
+
+  // Embed the query using the same model
+  const queryEmbedding = await getEmbedding(query);
+  if (queryEmbedding.length === 0) {
+    // Fallback to basic keyword matching if embeddings aren't working
+    return keywordSearch(query, allChunks);
+  }
+
+  // Compute cosine similarity between the query and every chunk.
+  // Cosine similarity measures the angle between two vectors —
+  // vectors pointing in similar directions (semantically similar)
+  // have a cosine similarity close to 1.
+  const scored = allChunks
+    .filter(c => c.embedding && c.embedding.length > 0)
+    .map(chunk => ({
+      ...chunk,
+      score: cosineSimilarity(queryEmbedding, chunk.embedding),
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  // Return the top-K most relevant chunks
+  return scored.slice(0, nlm.config.topK);
+}
+
+// Cosine similarity: dot(A,B) / (||A|| * ||B||)
+function cosineSimilarity(a, b) {
+  if (a.length !== b.length || a.length === 0) return 0;
+
+  let dot = 0, magA = 0, magB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot  += a[i] * b[i];
+    magA += a[i] * a[i];
+    magB += b[i] * b[i];
+  }
+
+  const mag = Math.sqrt(magA) * Math.sqrt(magB);
+  return mag === 0 ? 0 : dot / mag;
+}
+
+// Fallback keyword search if embeddings aren't available.
+// Simple TF-based scoring: count how many query terms appear in each chunk.
+function keywordSearch(query, chunks) {
+  const terms = query.toLowerCase().split(/\s+/).filter(t => t.length > 2);
+
+  return chunks
+    .map(chunk => {
+      const lower = chunk.text.toLowerCase();
+      const score = terms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0);
+      return { ...chunk, score };
+    })
+    .filter(c => c.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, nlm.config.topK);
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// CHAT — Send queries grounded in retrieved context
+// ═══════════════════════════════════════════════════════════════
+
+async function sendChatMessage() {
+  if (nlm.isProcessing) return;
+
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text) return;
+
+  // Add user message to history and DOM
+  nlm.chatMessages.push({ role: 'user', content: text });
+  appendChatDOM('user', text);
+  input.value = '';
+  input.style.height = 'auto';
+
+  nlm.isProcessing = true;
+  document.getElementById('chat-send').disabled = true;
+  showThinking();
+
+  try {
+    let systemPrompt = '';
+    let contextInfo = '';
+
+    if (nlm.chatMode === 'grounded' && nlm.sources.length > 0) {
+      // GROUNDED MODE: Retrieve relevant chunks and inject as context
+      setStatus('Retrieving context...');
+      const context = await retrieveContext(text);
+
+      if (context.length > 0) {
+        // Build the context block that the LLM will reference
+        const contextBlock = context.map((c, i) =>
+          `[Source: ${c.sourceName}]\n${c.text}`
+        ).join('\n\n---\n\n');
+
+        systemPrompt = `You are a research assistant helping the user understand their documents. Answer questions based ONLY on the provided source material. If the answer isn't in the sources, say so clearly. Cite which source you're drawing from.
+
+## SOURCE MATERIAL:
+${contextBlock}
+
+## INSTRUCTIONS:
+- Answer based on the source material above
+- Reference which source each piece of information comes from
+- If the sources don't contain the answer, say "I couldn't find this in your sources"
+- Be concise and accurate`;
+
+        // Show which sources were used
+        const sourceNames = [...new Set(context.map(c => c.sourceName))];
+        contextInfo = `Retrieved from: ${sourceNames.join(', ')}`;
+        showContextIndicator(sourceNames);
+      } else {
+        systemPrompt = `You are a research assistant. The user has uploaded documents but no relevant sections were found for this query. Let them know, and offer to help if they rephrase their question.`;
+        showContextIndicator([]);
+      }
+    } else {
+      // GENERAL MODE: No RAG, just regular chat
+      systemPrompt = `You are a helpful research assistant. Answer questions clearly and concisely.`;
+    }
+
+    // Build the messages array for Ollama's chat API
+    setStatus('Generating response...');
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...nlm.chatMessages.map(m => ({ role: m.role, content: m.content })),
+    ];
+
+    const resp = await fetch(`${nlm.config.ollamaUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: nlm.config.chatModel,
+        messages: messages,
+        stream: false,
+      }),
+    });
+
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.error || `Ollama returned ${resp.status}`);
+    }
+
+    const data = await resp.json();
+    const response = data.message?.content || '(empty response)';
+
+    nlm.chatMessages.push({ role: 'assistant', content: response });
+    removeThinking();
+    appendChatDOM('assistant', response);
+
+  } catch (err) {
+    removeThinking();
+    appendChatDOM('assistant', `⚠ Error: ${err.message}`);
+  }
+
+  nlm.isProcessing = false;
+  document.getElementById('chat-send').disabled = false;
+  setStatus('ready');
+}
+
+// Toggle between grounded (RAG) and general chat modes.
+function toggleChatMode() {
+  nlm.chatMode = nlm.chatMode === 'grounded' ? 'general' : 'grounded';
+
+  const badge = document.getElementById('mode-badge');
+  if (nlm.chatMode === 'grounded') {
+    badge.textContent = 'GROUNDED';
+    badge.className = 'chat-mode-badge badge-grounded';
+  } else {
+    badge.textContent = 'GENERAL';
+    badge.className = 'chat-mode-badge badge-general';
+  }
+
+  toast(`Chat mode: ${nlm.chatMode.toUpperCase()}`);
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// TRANSFORMATIONS — One-click document analysis
+// ═══════════════════════════════════════════════════════════════
+
+// Transformations take all source content and run a specific
+// analysis prompt, writing the results into the notes panel.
+async function transformSources(type) {
+  if (nlm.sources.length === 0) {
+    toast('No sources added yet');
+    return;
+  }
+
+  if (nlm.isProcessing) return;
+  nlm.isProcessing = true;
+
+  // Disable all transform buttons during processing
+  document.querySelectorAll('.transform-btn').forEach(b => b.disabled = true);
+
+  // Gather all source content (truncated if needed for context limits)
+  const allContent = nlm.sources.map(s =>
+    `[${s.name}]\n${s.content.slice(0, 3000)}`
+  ).join('\n\n---\n\n');
+
+  const prompts = {
+    summarize: `Summarize the following documents concisely. Cover the main ideas from each source:\n\n${allContent}`,
+
+    keypoints: `Extract the key points and most important facts from these documents. Format as a clear list:\n\n${allContent}`,
+
+    questions: `Generate study questions and answers based on these documents. Create questions that test understanding of the main concepts:\n\n${allContent}`,
+
+    outline: `Create a structured outline of the main topics and subtopics covered in these documents:\n\n${allContent}`,
+
+    connections: `Analyze these documents and identify connections, patterns, or contradictions between them. What themes emerge across the sources?\n\n${allContent}`,
+  };
+
+  const prompt = prompts[type];
+  if (!prompt) return;
+
+  setStatus(`Generating ${type}...`);
+
+  try {
+    const resp = await fetch(`${nlm.config.ollamaUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: nlm.config.chatModel,
+        messages: [
+          { role: 'system', content: 'You are a research assistant. Be thorough but concise.' },
+          { role: 'user', content: prompt },
+        ],
+        stream: false,
+      }),
+    });
+
+    if (!resp.ok) throw new Error(`Ollama returned ${resp.status}`);
+
+    const data = await resp.json();
+    const result = data.message?.content || '';
+
+    // Append the transformation result to the notes panel
+    const noteContent = document.getElementById('note-content');
+    const header = `\n\n═══ ${type.toUpperCase()} ═══\n(Generated ${new Date().toLocaleTimeString()})\n\n`;
+    noteContent.value += header + result;
+
+    toast(`${type} complete — added to notes`);
+
+  } catch (err) {
+    toast(`Error: ${err.message}`);
+  }
+
+  nlm.isProcessing = false;
+  document.querySelectorAll('.transform-btn').forEach(b => b.disabled = false);
+  setStatus('ready');
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// DOM HELPERS
+// ═══════════════════════════════════════════════════════════════
+
+function renderSourceList() {
+  const list = document.getElementById('source-list');
+  const empty = document.getElementById('source-empty');
+
+  if (nlm.sources.length === 0) {
+    empty.style.display = 'block';
+    // Remove any source items but keep the empty state
+    list.querySelectorAll('.source-item').forEach(el => el.remove());
+    return;
+  }
+
+  empty.style.display = 'none';
+
+  // Clear and rebuild (simple approach for a small list)
+  list.querySelectorAll('.source-item').forEach(el => el.remove());
+
+  nlm.sources.forEach(source => {
+    const el = document.createElement('div');
+    el.className = 'source-item';
+    el.innerHTML = `
+      <span class="source-icon">DOC</span>
+      <div class="source-info">
+        <div class="source-name">${escapeHtml(source.name)}</div>
+        <div class="source-meta">${source.chunks.length} chunks · ${(source.content.length/1024).toFixed(1)}KB</div>
+      </div>
+      <button class="source-remove" onclick="removeSource(${source.id})" title="Remove">✕</button>
+    `;
+    list.appendChild(el);
+  });
+}
+
+function removeSource(id) {
+  nlm.sources = nlm.sources.filter(s => s.id !== id);
+  renderSourceList();
+  updateCounts();
+  toast('Source removed');
+}
+
+function updateCounts() {
+  const totalChunks = nlm.sources.reduce((sum, s) => sum + s.chunks.length, 0);
+  document.getElementById('doc-count').textContent = `${nlm.sources.length} sources · ${totalChunks} chunks`;
+  document.getElementById('source-count').textContent = nlm.sources.length;
+  document.getElementById('sb-sources').textContent = `${nlm.sources.length} sources`;
+}
+
+function appendChatDOM(role, content) {
+  const msgs = document.getElementById('chat-messages');
+
+  // Remove empty state if present
+  const empty = document.getElementById('chat-empty');
+  if (empty) empty.remove();
+
+  const el = document.createElement('div');
+  el.className = `chat-msg ${role}`;
+  el.innerHTML = `
+    <div class="chat-msg-role">${role === 'user' ? '▸ YOU' : '◈ ASSISTANT'}</div>
+    <div class="chat-msg-body">${formatMessage(content)}</div>
+  `;
+  msgs.appendChild(el);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function showContextIndicator(sourceNames) {
+  const msgs = document.getElementById('chat-messages');
+  const el = document.createElement('div');
+  el.className = 'context-indicator';
+
+  if (sourceNames.length > 0) {
+    el.innerHTML = `⚡ CONTEXT: <span class="src">${sourceNames.join(', ')}</span>`;
+  } else {
+    el.innerHTML = `⚠ NO MATCHING CONTEXT FOUND`;
+  }
+  msgs.appendChild(el);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function showThinking() {
+  const msgs = document.getElementById('chat-messages');
+  const el = document.createElement('div');
+  el.className = 'thinking-row';
+  el.id = 'thinking';
+  el.innerHTML = `
+    <div class="thinking-dots"><span></span><span></span><span></span></div>
+    <span>thinking...</span>
+  `;
+  msgs.appendChild(el);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function removeThinking() {
+  const el = document.getElementById('thinking');
+  if (el) el.remove();
+}
+
+function formatMessage(text) {
+  let safe = escapeHtml(text);
+  safe = safe.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) =>
+    `<pre style="background:#00000088;border:1px solid var(--border);padding:8px;margin:6px 0;font-family:'JetBrains Mono',monospace;font-size:11px;overflow-x:auto;"><code>${code.trim()}</code></pre>`
+  );
+  safe = safe.replace(/`([^`]+)`/g, '<code style="font-family:\'JetBrains Mono\',monospace;font-size:11px;background:#00000055;padding:1px 4px;">$1</code>');
+  safe = safe.replace(/\n/g, '<br>');
+  return safe;
+}
+
+function escapeHtml(str) {
+  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+  return str.replace(/[&<>"']/g, c => map[c]);
+}
+
+function updateStatusBar() {
+  document.getElementById('sb-model').textContent = `model: ${nlm.config.chatModel || 'not set'}`;
+  document.getElementById('sb-embed').textContent = `embed: ${nlm.config.embedModel || 'not set'}`;
+}
+
+function setStatus(text) {
+  document.getElementById('sb-status').textContent = text;
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timeout);
+  t._timeout = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function exportNotes() {
+  const title = document.getElementById('note-title-input').value || 'Untitled';
+  const content = document.getElementById('note-content').value;
+  const blob = new Blob([content], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${title.replace(/[^a-zA-Z0-9]/g, '_')}.md`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('Notes exported');
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// INPUT HANDLING
+// ═══════════════════════════════════════════════════════════════
+
+function handleChatKey(event) {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendChatMessage();
+  }
+}
+
+// Auto-resize chat input
+document.getElementById('chat-input').addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === ',') { e.preventDefault(); openConfig(); }
+  if (e.key === 'Escape') closeConfig();
+});
+
+
+// ═══════════════════════════════════════════════════════════════
+// INITIALIZATION
+// ═══════════════════════════════════════════════════════════════
+
+(function init() {
+  loadConfig();
+  updateCounts();
+})();
+</script>
+
+</body>
+</html>

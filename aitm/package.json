@@ -1,0 +1,15 @@
+{
+  "name": "aitm",
+  "version": "0.1.0",
+  "description": "AI Tile Manager — Multi-model AI workspace with tiled conversations",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --enable-logging"
+  },
+  "keywords": ["ai", "electron", "tiling", "claude", "ollama", "llm"],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.0.0"
+  }
+}

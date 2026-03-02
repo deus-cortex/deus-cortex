@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' https: http://localhost:*; connect-src 'self' https: http://localhost:*; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;">
+<title>AITM — AI Tile Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- CUSTOM TITLEBAR -->
+<div id="titlebar">
+  <div class="titlebar-drag">
+    <span class="titlebar-logo">AITM<span class="dim">://</span>v0.1</span>
+    <span class="titlebar-subtitle" id="titlebar-sub">AI TILE MANAGER</span>
+  </div>
+  <div class="titlebar-controls">
+    <button class="wc-btn wc-min" onclick="window.aitm.minimize()" title="Minimize">─</button>
+    <button class="wc-btn wc-max" onclick="window.aitm.maximize()" title="Maximize">□</button>
+    <button class="wc-btn wc-close" onclick="window.aitm.close()" title="Close">✕</button>
+  </div>
+</div>
+
+<!-- TOOLBAR -->
+<div id="toolbar">
+  <div class="toolbar-group">
+    <button class="tool-btn" onclick="openAddModal('claude')" title="New Claude tile (Ctrl+1)">
+      <span class="btn-icon claude-color">CL</span> CLAUDE
+    </button>
+    <button class="tool-btn" onclick="openAddModal('local')" title="New Local tile (Ctrl+2)">
+      <span class="btn-icon local-color">LO</span> LOCAL
+    </button>
+  </div>
+
+  <div class="toolbar-sep"></div>
+
+  <div class="toolbar-group layout-group">
+    <button class="layout-btn" data-layout="1x1" onclick="setLayout('1x1')" title="Single">▣</button>
+    <button class="layout-btn active" data-layout="2x1" onclick="setLayout('2x1')" title="2 cols">⬛⬛</button>
+    <button class="layout-btn" data-layout="2x2" onclick="setLayout('2x2')" title="2×2">⊞</button>
+    <button class="layout-btn" data-layout="3x1" onclick="setLayout('3x1')" title="3 cols">⫶</button>
+    <button class="layout-btn" data-layout="main-side" onclick="setLayout('main-side')" title="Main+side">▬</button>
+  </div>
+
+  <div class="toolbar-sep"></div>
+
+  <div class="toolbar-group">
+    <button class="tool-btn" onclick="toggleConfig()" title="API Config (Ctrl+,)">
+      ⚙ CONFIG
+    </button>
+  </div>
+
+  <div class="toolbar-right">
+    <div class="status-indicators">
+      <div class="status-pill" id="pill-claude">
+        <div class="pill-dot"></div>
+        <span id="pill-claude-text">CLAUDE</span>
+      </div>
+      <div class="status-pill" id="pill-local">
+        <div class="pill-dot"></div>
+        <span id="pill-local-text">LOCAL</span>
+      </div>
+    </div>
+    <div class="clock-display" id="clock">00:00:00</div>
+  </div>
+</div>
+
+<!-- BROADCAST BAR -->
+<div id="broadcast-bar">
+  <span class="bc-label">⚡ BROADCAST</span>
+  <input type="text" id="broadcast-input"
+    placeholder="Send same prompt to all tiles simultaneously... (Ctrl+Enter)"
+    onkeydown="handleBroadcastKey(event)" />
+  <button class="bc-btn" onclick="broadcastMessage()">SEND ALL</button>
+</div>
+
+<!-- WORKSPACE -->
+<div id="workspace" class="layout-2x1">
+  <div id="empty-state">
+    <div class="empty-icon">⊞</div>
+    <div class="empty-title">NO TILES OPEN</div>
+    <div class="empty-sub">Press <kbd>Ctrl+1</kbd> for Claude · <kbd>Ctrl+2</kbd> for Local</div>
+    <div class="empty-btns">
+      <button class="empty-btn claude" onclick="openAddModal('claude')">+ CLAUDE TILE</button>
+      <button class="empty-btn local" onclick="openAddModal('local')">+ LOCAL TILE</button>
+    </div>
+  </div>
+</div>
+
+<!-- STATUSBAR -->
+<div id="statusbar">
+  <div class="sb-left">
+    <span id="sb-tiles">0 TILES</span>
+    <span class="sb-sep">|</span>
+    <span id="sb-model-claude">CLAUDE: not configured</span>
+    <span class="sb-sep">|</span>
+    <span id="sb-model-local">LOCAL: localhost:1234</span>
+  </div>
+  <div class="sb-right">
+    <span>Ctrl+1 NEW CLAUDE</span>
+    <span class="sb-sep">·</span>
+    <span>Ctrl+2 NEW LOCAL</span>
+    <span class="sb-sep">·</span>
+    <span>Ctrl+W CLOSE</span>
+    <span class="sb-sep">·</span>
+    <span>Ctrl+B BROADCAST</span>
+  </div>
+</div>
+
+<!-- ADD TILE MODAL -->
+<div id="add-modal" class="modal-overlay" style="display:none;" onclick="overlayClick(event,'add-modal')">
+  <div class="modal">
+    <div class="modal-header">
+      <span id="modal-title">// NEW CLAUDE TILE</span>
+      <button class="modal-close" onclick="closeModal('add-modal')">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="form-field">
+        <label>TILE NAME</label>
+        <input type="text" id="modal-name" placeholder="e.g. Coding Assistant, Research Bot..." />
+      </div>
+
+      <div class="form-field">
+        <label>SYSTEM PROMPT <span class="label-hint">— define the AI's role</span></label>
+        <textarea id="modal-sysprompt" rows="4"
+          placeholder="You are an expert automotive technician with deep knowledge of OBD diagnostics..."></textarea>
+      </div>
+
+      <div class="form-field">
+        <label>PRESET SYSTEM PROMPTS</label>
+        <div class="preset-grid">
+          <button class="preset-btn" onclick="setPreset('coding')">💻 Coding</button>
+          <button class="preset-btn" onclick="setPreset('automotive')">🔧 Automotive</button>
+          <button class="preset-btn" onclick="setPreset('research')">🔬 Research</button>
+          <button class="preset-btn" onclick="setPreset('general')">💬 General</button>
+        </div>
+      </div>
+
+      <input type="hidden" id="modal-type" value="claude" />
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeModal('add-modal')">CANCEL</button>
+      <button class="btn-primary" id="modal-create-btn" onclick="createTile()">CREATE TILE</button>
+    </div>
+  </div>
+</div>
+
+<!-- CONFIG PANEL (slide-in) -->
+<div id="config-panel">
+  <div class="panel-header">
+    <span>⚙ API CONFIGURATION</span>
+    <button class="panel-close" onclick="toggleConfig()">✕</button>
+  </div>
+
+  <div class="panel-scroll">
+
+    <div class="panel-section">
+      <div class="section-header claude-color">ANTHROPIC — CLAUDE</div>
+      <div class="form-field">
+        <label>API KEY</label>
+        <input type="password" id="cfg-ant-key" placeholder="sk-ant-api03-..." autocomplete="off" />
+      </div>
+      <div class="form-field">
+        <label>MODEL</label>
+        <select id="cfg-ant-model">
+          <option value="anthropic/claude-sonnet-4.6">Claude Sonnet 4.6 (recommended)</option>
+          <option value="anthropic/claude-opus-4.6">Claude Opus 4.6 (most capable)</option>
+          <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (fastest)</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label>MAX TOKENS</label>
+        <input type="number" id="cfg-ant-tokens" value="2048" min="256" max="8192" />
+      </div>
+      <button class="save-btn claude" onclick="saveSection('anthropic')">SAVE + TEST CONNECTION</button>
+      <div class="test-result" id="test-anthropic"></div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-header local-color">LOCAL MODEL — LM STUDIO / OLLAMA</div>
+      <div class="form-field">
+        <label>BASE URL</label>
+        <input type="text" id="cfg-local-url" value="http://localhost:1234/v1" />
+      </div>
+      <div class="form-field">
+        <label>MODEL NAME</label>
+        <input type="text" id="cfg-local-model" placeholder="qwen2.5-coder:3b, mistral:7b..." />
+      </div>
+      <div class="form-field">
+        <label>MAX TOKENS</label>
+        <input type="number" id="cfg-local-tokens" value="2048" min="256" max="32768" />
+      </div>
+      <div class="form-row">
+        <div class="form-field half">
+          <label>TEMPERATURE</label>
+          <input type="number" id="cfg-local-temp" value="0.7" min="0" max="2" step="0.1" />
+        </div>
+        <div class="form-field half">
+          <label>CONTEXT LENGTH</label>
+          <input type="number" id="cfg-local-ctx" value="4096" step="1024" />
+        </div>
+      </div>
+      <button class="save-btn local" onclick="saveSection('local')">SAVE + TEST CONNECTION</button>
+      <div class="test-result" id="test-local"></div>
+    </div>
+
+    <div class="panel-section">
+      <div class="section-header" style="color:var(--text2)">QUICK LINKS</div>
+      <button class="link-btn" onclick="window.aitm.openExternal('https://console.anthropic.com')">
+        → Get Anthropic API Key
+      </button>
+      <button class="link-btn" onclick="window.aitm.openExternal('https://lmstudio.ai')">
+        → Download LM Studio
+      </button>
+      <button class="link-btn" onclick="window.aitm.openExternal('https://ollama.ai')">
+        → Install Ollama
+      </button>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
